@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Consistency checks — Solution proposed (142)</title>
+  <style>
+    :root {
+      --bg: #f6f5f2;
+      --card: #fff;
+      --ink: #1c1917;
+      --muted: #78716c;
+      --line: #e7e5e4;
+      --new: #e7e5e4;
+      --close: #fde68a;
+      --blocked: #fecaca;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    header {
+      padding: 28px 32px 16px;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
+    .sub { color: var(--muted); margin: 0; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      max-width: 1400px;
+      margin: 0 auto 16px;
+      padding: 0 32px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .stat b { display: block; font-size: 22px; }
+    .stat span { color: var(--muted); font-size: 12px; }
+    .warn {
+      max-width: 1400px;
+      margin: 0 auto 16px;
+      padding: 12px 16px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 10px;
+      margin-left: 32px;
+      margin-right: 32px;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      max-width: 1400px;
+      margin: 0 auto 8px;
+      padding: 0 32px;
+      flex-wrap: wrap;
+    }
+    select, input[type="search"] {
+      font: inherit;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+    }
+    input[type="search"] { flex: 1; min-width: 220px; }
+    .count {
+      max-width: 1400px;
+      margin: 0 auto 12px;
+      padding: 0 32px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .wrap {
+      max-width: 1400px;
+      margin: 0 auto 40px;
+      padding: 0 32px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      background: #fafaf9;
+      position: sticky;
+      top: 0;
+    }
+    tr.proche { background: #fffbeb; }
+    tr.non_importable { background: #fef2f2; }
+    tr.hidden { display: none; }
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--new);
+      white-space: nowrap;
+    }
+    .pill.proche { background: var(--close); }
+    .pill.non_importable { background: var(--blocked); }
+    .title { font-weight: 600; }
+    .prod, .orig {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+    code {
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    @media (max-width: 800px) {
+      .stats { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Solution proposed — 142 checks</h1>
+    <p class="sub">Notion Fiscal Conta vs YAML RN/RSI 2026. Formules réécrites en DSL accounting forms. Prefill ignoré.</p>
+  </header>
+  <div class="stats">
+    <div class="stat"><b>142</b><span>Solution proposed</span></div>
+    <div class="stat"><b>87</b><span>Nouveaux (absents de prod)</span></div>
+    <div class="stat"><b>54</b><span>Proches d’un check YAML</span></div>
+    <div class="stat"><b>1</b><span>Hors DSL</span></div>
+  </div>
+  <div class="warn">
+    Les 54 « proches prod » portent souvent sur les mêmes cellules avec une règle un peu différente — à trancher avant import.
+    Le check stocks est le seul que le DSL ne peut pas exprimer (<code>balance_sheet</code> / <code>check_if</code>).
+    <code>S()</code> = chaîne vide (cellule non remplie) — géré nativement.
+  </div>
+  <div class="filters">
+    <select id="bucket">
+      <option value="all">Tous les statuts</option>
+      <option value="nouvelle">Nouveau</option>
+      <option value="proche">Proche prod</option>
+      <option value="non_importable">Hors DSL</option>
+    </select>
+    <select id="regime">
+      <option value="all">RN + RSI</option>
+      <option value="RN">Réel normal</option>
+      <option value="RSI">Réel simplifié</option>
+    </select>
+    <input id="query" type="search" placeholder="Recherche titre, formulaire, formule…" />
+  </div>
+  <div class="count" id="count"></div>
+  <div class="wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Statut</th>
+          <th>Titre</th>
+          <th>Régime</th>
+          <th>Formulaire</th>
+          <th>P</th>
+          <th>Source</th>
+          <th>Formule DSL</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-k="non_importable" data-g="RN" data-q="stocks incohérents avec les variations de stock  check_if(balance_sheet.stocks_closing &lt; 0 or balance_sheet.stocks_closing != balance_sheet.stocks_opening + profit_and_loss.stock_variation, &quot;vérifiez la cohérence entre les stocks au bilan et les variations de stocks co notion ai - library  check_if(balance_sheet.stocks_closing &lt; 0 or balance_sheet.stocks_closing != balance_sheet.stocks_opening + profit_and_loss.stock_variation, &quot;vérifiez la cohérence entre les stocks">
+  <td><span class="pill non_importable">Hors DSL</span></td>
+  <td><div class="title">Stocks incohérents avec les variations de stock</div></td>
+  <td>RN</td>
+  <td>—</td>
+  <td>P1</td>
+  <td>Notion AI - Library</td>
+  <td><code>check_if(balance_sheet.stocks_closing &lt; 0 OR balance_sheet.stocks_closing != balance_sheet.stocks_opening + profit_and_loss.stock_variation, &quot;Vérifiez la cohérence entre les stocks au bilan et les variations de stocks co</code><div class="orig">Notion : check_if(balance_sheet.stocks_closing &lt; 0 OR balance_sheet.stocks_closing != balance_sheet.stocks_opening + profit_and_loss.stock_variation, &quot;Vérifiez la cohérence entre les stocks</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="amendes non réintégrées 2033_b if(not(+ 6712 + 671 == n(0)), not(+ $cerfa2033_b.cj == n(0)), b(t)) adaptation rsi + $cerfa2033_b.cj &gt;= n(0) if(+ 6712 + 671x != n(0), + $cerfa2033_b.cj != n(0), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Amendes non réintégrées</div><div class="prod">Prod : + $cerfa2033_b.CJ &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P1</td>
+  <td>Adaptation RSI</td>
+  <td><code>if(not(+ 6712 + 671 == N(0)), not(+ $cerfa2033_b.CJ == N(0)), B(T))</code><div class="orig">Notion : if(+ 6712 + 671x != N(0), + $cerfa2033_b.CJ != N(0), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="base is à taux réduit non proratisée calc219bf4 if(+ &amp;duration_in_month &lt; n(12), &amp;fiscal_category == s(bic_is) &amp;&amp; + $calc219bf4.bz &lt;= n(42500) * + &amp;duration_in_month / n(12), b(t)) pds + $calc219bf4.ba &lt;= n(42500) * &amp;duration_in_month / n(12) if(+ $cerfa2050.fiscal_year_months &lt; n(12), $company.tax_regime == s(is) &amp;&amp; + $is.reduced_rate_base &lt;= n(42500) * + $cerfa2050.fiscal_year_months / n(12), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Base IS à taux réduit non proratisée</div><div class="prod">Prod : + $calc219bf4.BA &lt;= N(42500) * &amp;DURATION_IN_MONTH / N(12)</div></td>
+  <td>RN</td>
+  <td>calc219bf4</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(+ &amp;DURATION_IN_MONTH &lt; N(12), &amp;FISCAL_CATEGORY == S(bic_is) &amp;&amp; + $calc219bf4.BZ &lt;= N(42500) * + &amp;DURATION_IN_MONTH / N(12), B(T))</code><div class="orig">Notion : if(+ $cerfa2050.fiscal_year_months &lt; N(12), $company.tax_regime == S(IS) &amp;&amp; + $is.reduced_rate_base &lt;= N(42500) * + $cerfa2050.fiscal_year_months / N(12), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="base is à taux réduit non proratisée calc219bf4 if(+ &amp;duration_in_month &lt; n(12), &amp;fiscal_category == s(bic_is) &amp;&amp; + $calc219bf4.bz &lt;= n(42500) * + &amp;duration_in_month / n(12), b(t)) adaptation rsi + $calc219bf4.ba &lt;= n(42500) * &amp;duration_in_month / n(12) if(+ $cerfa2033_a.fiscal_year_months &lt; n(12), $company.tax_regime == s(is) &amp;&amp; + $is.reduced_rate_base &lt;= n(42500) * + $cerfa2033_a.fiscal_year_months / n(12), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Base IS à taux réduit non proratisée</div><div class="prod">Prod : + $calc219bf4.BA &lt;= N(42500) * &amp;DURATION_IN_MONTH / N(12)</div></td>
+  <td>RN</td>
+  <td>calc219bf4</td>
+  <td>P1</td>
+  <td>Adaptation RSI</td>
+  <td><code>if(+ &amp;DURATION_IN_MONTH &lt; N(12), &amp;FISCAL_CATEGORY == S(bic_is) &amp;&amp; + $calc219bf4.BZ &lt;= N(42500) * + &amp;DURATION_IN_MONTH / N(12), B(T))</code><div class="orig">Notion : if(+ $cerfa2033_a.fiscal_year_months &lt; N(12), $company.tax_regime == S(IS) &amp;&amp; + $is.reduced_rate_base &lt;= N(42500) * + $cerfa2033_a.fiscal_year_months / N(12), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — am 2053 not($cerfa2053.am == s()) points of attention + $cerfa2053.am &gt;= n(0) $cerfa2053.am != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — AM</div><div class="prod">Prod : + $cerfa2053.AM &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2053</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2053.AM == S())</code><div class="orig">Notion : $cerfa2053.AM != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — am 2065 not($cerfa2065.am == s()) points of attention if(+ $cerfa2058_a.pb &gt; n(0),+ $cerfa2065.am,b(t)) $cerfa2065.am != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — AM</div><div class="prod">Prod : if(+ $cerfa2058_a.PB &gt; N(0),+ $cerfa2065.AM,B(T))</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AM == S())</code><div class="orig">Notion : $cerfa2065.AM != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — an 2053 not($cerfa2053.an == s()) points of attention + $cerfa2053.an &gt;= n(0) $cerfa2053.an != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — AN</div><div class="prod">Prod : + $cerfa2053.AN &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2053</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2053.AN == S())</code><div class="orig">Notion : $cerfa2053.AN != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — au 2065 not($cerfa2065.au == s()) points of attention if(+ $cerfa2059_a.gy &gt; n(0),+ $cerfa2065.au &lt;= + $cerfa2059_a.gy,b(t)) $cerfa2065.au != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — AU</div><div class="prod">Prod : if(+ $cerfa2059_a.GY &gt; N(0),+ $cerfa2065.AU &lt;= + $cerfa2059_a.GY,B(T))</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AU == S())</code><div class="orig">Notion : $cerfa2065.AU != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — au 2033_d not($cerfa2033_d.au == s()) points of attention + $cerfa2033_d.au &gt;= n(0) $cerfa2033_d.au != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — AU</div><div class="prod">Prod : + $cerfa2033_d.AU &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_d.AU == S())</code><div class="orig">Notion : $cerfa2033_d.AU != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — bd 2065 not($cerfa2065.bd == s()) points of attention + $cerfa2065.bd &gt;= n(0) $cerfa2065.bd != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — BD</div><div class="prod">Prod : + $cerfa2065.BD &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.BD == S())</code><div class="orig">Notion : $cerfa2065.BD != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — bj 2065 not($cerfa2065.bj == s()) points of attention + $cerfa2065.bj &gt;= n(0) $cerfa2065.bj != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — BJ</div><div class="prod">Prod : + $cerfa2065.BJ &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.BJ == S())</code><div class="orig">Notion : $cerfa2065.BJ != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — bt 2065 not($cerfa2065.bt == s()) points of attention + $cerfa2065.bt &gt;= n(0) $cerfa2065.bt != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — BT</div><div class="prod">Prod : + $cerfa2065.BT &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.BT == S())</code><div class="orig">Notion : $cerfa2065.BT != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — cn 2031 not($cerfa2031.cn == s()) points of attention if(+ $cerfa2059_a.gy &gt; n(0),+ $cerfa2031.cn &lt;= + $cerfa2059_a.gy,b(t)) $cerfa2031.cn != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — CN</div><div class="prod">Prod : if(+ $cerfa2059_a.GY &gt; N(0),+ $cerfa2031.CN &lt;= + $cerfa2059_a.GY,B(T))</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.CN == S())</code><div class="orig">Notion : $cerfa2031.CN != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — dp 2033_d not($cerfa2033_d.dp == s()) points of attention + $cerfa2033_d.dp &gt;= n(0) $cerfa2033_d.dp != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — DP</div><div class="prod">Prod : + $cerfa2033_d.DP &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_d.DP == S())</code><div class="orig">Notion : $cerfa2033_d.DP != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — dq 2033_d not($cerfa2033_d.dq == s()) points of attention + $cerfa2033_d.dq &gt;= n(0) $cerfa2033_d.dq != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — DQ</div><div class="prod">Prod : + $cerfa2033_d.DQ &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_d.DQ == S())</code><div class="orig">Notion : $cerfa2033_d.DQ != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — dr 2033_d not($cerfa2033_d.dr == s()) points of attention + $cerfa2033_d.dr &gt;= n(0) $cerfa2033_d.dr != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — DR</div><div class="prod">Prod : + $cerfa2033_d.DR &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_d.DR == S())</code><div class="orig">Notion : $cerfa2033_d.DR != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — ds 2033_d not($cerfa2033_d.ds == s()) points of attention + $cerfa2033_d.ds &gt;= n(0) $cerfa2033_d.ds != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — DS</div><div class="prod">Prod : + $cerfa2033_d.DS &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_d.DS == S())</code><div class="orig">Notion : $cerfa2033_d.DS != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — eb 2058_c not($cerfa2058_c.eb == s()) points of attention if(+ $cerfa2058_c.eb &gt; n(0), + $cerfa2058_c.xq &gt; n(0),b(t)) $cerfa2058_c.eb != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — EB</div><div class="prod">Prod : if(+ $cerfa2058_c.EB &gt; N(0), + $cerfa2058_c.XQ &gt; N(0),B(T))</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_c.EB == S())</code><div class="orig">Notion : $cerfa2058_c.EB != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — ej 2051 not($cerfa2051.ej == s()) points of attention + $cerfa2051.ej &gt;= n(0) $cerfa2051.ej != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — EJ</div><div class="prod">Prod : + $cerfa2051.EJ &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2051</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2051.EJ == S())</code><div class="orig">Notion : $cerfa2051.EJ != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — ha 2033_a not($cerfa2033_a.ha == s()) points of attention + $cerfa2033_a.ha &gt;= n(0) $cerfa2033_a.ha != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — HA</div><div class="prod">Prod : + $cerfa2033_a.HA &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_a.HA == S())</code><div class="orig">Notion : $cerfa2033_a.HA != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — hb 2033_a not($cerfa2033_a.hb == s()) points of attention + $cerfa2033_a.hb &gt;= n(0) $cerfa2033_a.hb != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — HB</div><div class="prod">Prod : + $cerfa2033_a.HB &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_a.HB == S())</code><div class="orig">Notion : $cerfa2033_a.HB != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — hx 2053 not($cerfa2053.hx == s()) points of attention + $cerfa2053.hx &gt;= n(0) $cerfa2053.hx != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — HX</div><div class="prod">Prod : + $cerfa2053.HX &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2053</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2053.HX == S())</code><div class="orig">Notion : $cerfa2053.HX != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — ln 2065 not($cerfa2065.ln == s()) points of attention if(+ $cerfa2059_a.gz &gt; n(0),+ $cerfa2065.ln &lt;= + $cerfa2059_a.gz,b(t)) $cerfa2065.ln != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — LN</div><div class="prod">Prod : if(+ $cerfa2059_a.GZ &gt; N(0),+ $cerfa2065.LN &lt;= + $cerfa2059_a.GZ,B(T))</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.LN == S())</code><div class="orig">Notion : $cerfa2065.LN != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — lp 2053 not($cerfa2053.lp == s()) points of attention + $cerfa2053.lp &gt;= n(0) $cerfa2053.lp != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — LP</div><div class="prod">Prod : + $cerfa2053.LP &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2053</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2053.LP == S())</code><div class="orig">Notion : $cerfa2053.LP != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — lw 2065 not($cerfa2065.lw == s()) points of attention if(+ $cerfa2059_a.hn &gt; n(0),+ $cerfa2065.lw &lt;= + $cerfa2059_a.hn,b(t)) $cerfa2065.lw != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — LW</div><div class="prod">Prod : if(+ $cerfa2059_a.HN &gt; N(0),+ $cerfa2065.LW &lt;= + $cerfa2059_a.HN,B(T))</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.LW == S())</code><div class="orig">Notion : $cerfa2065.LW != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — lx 2065 not($cerfa2065.lx == s()) points of attention if(+ $cerfa2059_a.hy &gt; n(0),+ $cerfa2065.lx &lt;= + $cerfa2059_a.hy,b(t)) $cerfa2065.lx != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — LX</div><div class="prod">Prod : if(+ $cerfa2059_a.HY &gt; N(0),+ $cerfa2065.LX &lt;= + $cerfa2059_a.HY,B(T))</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.LX == S())</code><div class="orig">Notion : $cerfa2065.LX != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — qm 2033_c not($cerfa2033_c.qm == s()) points of attention + $cerfa2033_c.qm &gt;= n(0) $cerfa2033_c.qm != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — QM</div><div class="prod">Prod : + $cerfa2033_c.QM &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_c.QM == S())</code><div class="orig">Notion : $cerfa2033_c.QM != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — sm 2033_c not($cerfa2033_c.sm == s()) points of attention + $cerfa2033_c.sm &gt;= n(0) $cerfa2033_c.sm != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — SM</div><div class="prod">Prod : + $cerfa2033_c.SM &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_c.SM == S())</code><div class="orig">Notion : $cerfa2033_c.SM != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — tm 2033_c not($cerfa2033_c.tm == s()) points of attention + $cerfa2033_c.tm &gt;= n(0) $cerfa2033_c.tm != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — TM</div><div class="prod">Prod : + $cerfa2033_c.TM &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_c.TM == S())</code><div class="orig">Notion : $cerfa2033_c.TM != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cellule obligatoire vide — um 2033_c not($cerfa2033_c.um == s()) points of attention + $cerfa2033_c.um &gt;= n(0) $cerfa2033_c.um != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — UM</div><div class="prod">Prod : + $cerfa2033_c.UM &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_c.UM == S())</code><div class="orig">Notion : $cerfa2033_c.UM != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — un 2057 not($cerfa2057.un == s()) points of attention + $cerfa2057.un &gt;= n(0) $cerfa2057.un != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — UN</div><div class="prod">Prod : + $cerfa2057.UN &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.UN == S())</code><div class="orig">Notion : $cerfa2057.UN != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — us 2057 not($cerfa2057.us == s()) points of attention + $cerfa2057.us &gt;= n(0) $cerfa2057.us != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — US</div><div class="prod">Prod : + $cerfa2057.US &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.US == S())</code><div class="orig">Notion : $cerfa2057.US != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — uw 2057 not($cerfa2057.uw == s()) points of attention + $cerfa2057.uw &gt;= n(0) $cerfa2057.uw != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — UW</div><div class="prod">Prod : + $cerfa2057.UW &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.UW == S())</code><div class="orig">Notion : $cerfa2057.UW != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — wm 2057 not($cerfa2057.wm == s()) points of attention + $cerfa2057.wm &gt;= n(0) $cerfa2057.wm != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — WM</div><div class="prod">Prod : + $cerfa2057.WM &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.WM == S())</code><div class="orig">Notion : $cerfa2057.WM != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — ww 2057 not($cerfa2057.ww == s()) points of attention + $cerfa2057.ww &gt;= n(0) $cerfa2057.ww != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — WW</div><div class="prod">Prod : + $cerfa2057.WW &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.WW == S())</code><div class="orig">Notion : $cerfa2057.WW != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — wy 2057 not($cerfa2057.wy == s()) points of attention + $cerfa2057.wy &gt;= n(0) $cerfa2057.wy != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — WY</div><div class="prod">Prod : + $cerfa2057.WY &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.WY == S())</code><div class="orig">Notion : $cerfa2057.WY != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — yt 2057 not($cerfa2057.yt == s()) points of attention + $cerfa2057.yt &gt;= n(0) $cerfa2057.yt != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — YT</div><div class="prod">Prod : + $cerfa2057.YT &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.YT == S())</code><div class="orig">Notion : $cerfa2057.YT != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — yw 2057 not($cerfa2057.yw == s()) points of attention + $cerfa2057.yw &gt;= n(0) $cerfa2057.yw != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — YW</div><div class="prod">Prod : + $cerfa2057.YW &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.YW == S())</code><div class="orig">Notion : $cerfa2057.YW != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — zp 2057 not($cerfa2057.zp == s()) points of attention + $cerfa2057.zp &gt;= n(0) $cerfa2057.zp != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — ZP</div><div class="prod">Prod : + $cerfa2057.ZP &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.ZP == S())</code><div class="orig">Notion : $cerfa2057.ZP != S()</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cellule obligatoire vide — zs 2057 not($cerfa2057.zs == s()) points of attention + $cerfa2057.zs &gt;= n(0) $cerfa2057.zs != s()">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cellule obligatoire vide — ZS</div><div class="prod">Prod : + $cerfa2057.ZS &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2057.ZS == S())</code><div class="orig">Notion : $cerfa2057.ZS != S()</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="cessions d’immobilisations à réconcilier 2033_a if(not(+ $cerfa2033_a.jc == n(0)) || not(+ $cerfa2033_c.pl == n(0)), + $cerfa2033_a.jc == + $cerfa2033_c.pl, b(t)) notice 2033 + $cerfa2033_a.jc == + $cerfa2033_c.pl if(+ $cerfa2033_a.jc != n(0) || + $cerfa2033_c.pl != n(0), + $cerfa2033_a.jc == + $cerfa2033_c.pl, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cessions d’immobilisations à réconcilier</div><div class="prod">Prod : + $cerfa2033_a.JC == + $cerfa2033_c.PL</div></td>
+  <td>RSI</td>
+  <td>2033_a</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_a.JC == N(0)) || not(+ $cerfa2033_c.PL == N(0)), + $cerfa2033_a.JC == + $cerfa2033_c.PL, B(T))</code><div class="orig">Notion : if(+ $cerfa2033_a.JC != N(0) || + $cerfa2033_c.PL != N(0), + $cerfa2033_a.JC == + $cerfa2033_c.PL, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="cotisations personnelles exploitant incohérentes 2053 if(not(+ 646 == n(0)), not(+ $cerfa2053.aw == n(0)), b(t)) pds + $cerfa2053.aw &gt;= n(0) if(+ 646 != n(0), + $cerfa2053.aw != n(0), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Cotisations personnelles exploitant incohérentes</div><div class="prod">Prod : + $cerfa2053.AW &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2053</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ 646 == N(0)), not(+ $cerfa2053.AW == N(0)), B(T))</code><div class="orig">Notion : if(+ 646 != N(0), + $cerfa2053.AW != N(0), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="déclaration cvae 1330 manquante 2059_e if($cerfa2059_e.ka == b(f), not($cerfa1330_cvae.ae == s()), b(t)) user’s feedback not($cerfa1330_cvae.ae == s()) if($cerfa2059_e.ka == b(f), $cerfa1330_cvae != s(), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Déclaration CVAE 1330 manquante</div><div class="prod">Prod : not($cerfa1330_cvae.AE == S())</div></td>
+  <td>RN</td>
+  <td>2059_e</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>if($cerfa2059_e.KA == B(F), not($cerfa1330_cvae.AE == S()), B(T))</code><div class="orig">Notion : if($cerfa2059_e.KA == B(F), $cerfa1330_cvae != S(), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="déficits reportables à réconcilier 2033_b if(not(+ $cerfa2033_b.cn == n(0)) || not(+ $cerfa2033_d.ph == n(0)), + $cerfa2033_b.cn == + $cerfa2033_d.ph &amp;&amp; + $cerfa2033_d.mh == + $cerfa2033_d.mg + $cerfa2033_d.pj, b(t)) notice 2033 + $cerfa2033_d.pj == + $cerfa2033_d.pg + $cerfa2033_d.al - $cerfa2033_d.ph if(+ $cerfa2033_b.cn != n(0) || + $cerfa2033_d.ph != n(0), + $cerfa2033_b.cn == + $cerfa2033_d.ph &amp;&amp; + $cerfa2033_d.mh == + $cerfa2033_d.mg + $cerfa2033_d.pj, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Déficits reportables à réconcilier</div><div class="prod">Prod : + $cerfa2033_d.PJ == + $cerfa2033_d.PG + $cerfa2033_d.AL - $cerfa2033_d.PH</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_b.CN == N(0)) || not(+ $cerfa2033_d.PH == N(0)), + $cerfa2033_b.CN == + $cerfa2033_d.PH &amp;&amp; + $cerfa2033_d.MH == + $cerfa2033_d.MG + $cerfa2033_d.PJ, B(T))</code><div class="orig">Notion : if(+ $cerfa2033_b.CN != N(0) || + $cerfa2033_d.PH != N(0), + $cerfa2033_b.CN == + $cerfa2033_d.PH &amp;&amp; + $cerfa2033_d.MH == + $cerfa2033_d.MG + $cerfa2033_d.PJ, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="détail des charges constatées d’avance incohérent ca20chaava + $ca20chaava.ac + $ca20chaava.ad + $ca20chaava.ae == + 486 user’s feedback + $ca20chaava.ac + $ca20chaava.ad + $ca20chaava.ae == + $cerfa2050.ch + $ca20chaava.ac + $ca20chaava.ad + $ca20chaava.ae == + 486">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Détail des charges constatées d’avance incohérent</div><div class="prod">Prod : + $ca20chaava.AC + $ca20chaava.AD + $ca20chaava.AE == + $cerfa2050.CH</div></td>
+  <td>RN</td>
+  <td>ca20chaava</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>+ $ca20chaava.AC + $ca20chaava.AD + $ca20chaava.AE == + 486</code><div class="orig">Notion : + $ca20chaava.AC + $ca20chaava.AD + $ca20chaava.AE == + 486</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="détail des produits constatés d’avance incohérent ca21proava + $ca21proava.ga + $ca21proava.ja + $ca21proava.la == + 487 user’s feedback + $ca21proava.ga + $ca21proava.ja + $ca21proava.la == + $cerfa2051.eb + $ca21proava.ga + $ca21proava.ja + $ca21proava.la == + 487">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Détail des produits constatés d’avance incohérent</div><div class="prod">Prod : + $ca21proava.GA + $ca21proava.JA + $ca21proava.LA == + $cerfa2051.EB</div></td>
+  <td>RN</td>
+  <td>ca21proava</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>+ $ca21proava.GA + $ca21proava.JA + $ca21proava.LA == + 487</code><div class="orig">Notion : + $ca21proava.GA + $ca21proava.JA + $ca21proava.LA == + 487</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="emprunts et dettes associés incohérents 2057 if(not(+ $cerfa2057.vf == n(0)), + $cerfa2057.vf == + 455, b(t)) pds + $cerfa2057.vf &gt;= n(0) if(+ $cerfa2057.vf != n(0), + $cerfa2057.vf == + $455, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Emprunts et dettes associés incohérents</div><div class="prod">Prod : + $cerfa2057.VF &gt;= N(0)</div></td>
+  <td>RN</td>
+  <td>2057</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2057.VF == N(0)), + $cerfa2057.VF == + 455, B(T))</code><div class="orig">Notion : if(+ $cerfa2057.VF != N(0), + $cerfa2057.VF == + $455, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="filiales et participations incohérentes 2050 if(not(+ $cerfa2050.cs + $cerfa2050.cu == n(0)), + $cerfa2050.cs + $cerfa2050.cu == + 26 &amp;&amp; not(+ $cerfa2059_g.gs == n(0)) &amp;&amp; not(+ $cerfa2058_c.zr == n(0)), b(t)) pds + $cerfa2050.cs + $cerfa2050.cu + $cerfa2050.bb + $cerfa2050.bd + $cerfa2050.bf + $cerfa2050.bh &gt;= + $cerfa2050.cp if(+ $cerfa2050.cs + $cerfa2050.cu != n(0), + $cerfa2050.cs + $cerfa2050.cu == + 26 &amp;&amp; + $cerfa2059_g.participations != n(0) &amp;&amp; + $cerfa2058_c.zr != n(0), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Filiales et participations incohérentes</div><div class="prod">Prod : + $cerfa2050.CS + $cerfa2050.CU + $cerfa2050.BB + $cerfa2050.BD + $cerfa2050.BF + $cerfa2050.BH &gt;= + $cerfa2050.CP</div></td>
+  <td>RN</td>
+  <td>2050</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2050.CS + $cerfa2050.CU == N(0)), + $cerfa2050.CS + $cerfa2050.CU == + 26 &amp;&amp; not(+ $cerfa2059_g.GS == N(0)) &amp;&amp; not(+ $cerfa2058_c.ZR == N(0)), B(T))</code><div class="orig">Notion : if(+ $cerfa2050.CS + $cerfa2050.CU != N(0), + $cerfa2050.CS + $cerfa2050.CU == + 26 &amp;&amp; + $cerfa2059_g.participations != N(0) &amp;&amp; + $cerfa2058_c.ZR != N(0), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RN" data-q="loyers longue durée incorrects sur la cvae 2058_c if(not(+ $cerfa2058_c.eb == n(0)), + $cerfa2059_e.fj == + $cerfa2058_c.eb, b(t)) user’s feedback if(+ $cerfa2059_e.fj &gt; n(0),+ $cerfa2052.fw - $cerfa2058_c.eb &gt; n(0),b(t)) if(+ $cerfa2058_c.eb != n(0), + $cerfa2059_e.fj == + $cerfa2058_c.eb, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Loyers longue durée incorrects sur la CVAE</div><div class="prod">Prod : if(+ $cerfa2059_e.FJ &gt; N(0),+ $cerfa2052.FW - $cerfa2058_c.EB &gt; N(0),B(T))</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>if(not(+ $cerfa2058_c.EB == N(0)), + $cerfa2059_e.FJ == + $cerfa2058_c.EB, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.EB != N(0), + $cerfa2059_e.FJ == + $cerfa2058_c.EB, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="obligation cvae à vérifier 2033_e if(+ $cerfa2033_e.af &gt; n(152500), not($cerfa2033_e == s()), b(t)) notice 2033 if(+ $cerfa2033_e.af &lt; n(152500), + $cerfa2033_e.af == n(0), b(t)) if(+ $cerfa2033_e.af &gt; n(152500), $cerfa2033_e != s(), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Obligation CVAE à vérifier</div><div class="prod">Prod : if(+ $cerfa2033_e.AF &lt; N(152500), + $cerfa2033_e.AF == N(0), B(T))</div></td>
+  <td>RSI</td>
+  <td>2033_e</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(+ $cerfa2033_e.AF &gt; N(152500), not($cerfa2033_e == S()), B(T))</code><div class="orig">Notion : if(+ $cerfa2033_e.AF &gt; N(152500), $cerfa2033_e != S(), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="provisions non déductibles à détailler 2033_b if(not(+ $cerfa2033_b.cg == n(0)) || not(+ $cerfa2033_d.hh == n(0)), + $cerfa2033_b.cg == + $cerfa2033_d.hh, b(t)) notice 2033 + $cerfa2033_d.hh == + $cerfa2033_b.cg if(+ $cerfa2033_b.cg != n(0) || + $cerfa2033_d.hh != n(0), + $cerfa2033_b.cg == + $cerfa2033_d.hh, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Provisions non déductibles à détailler</div><div class="prod">Prod : + $cerfa2033_d.HH == + $cerfa2033_b.CG</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_b.CG == N(0)) || not(+ $cerfa2033_d.HH == N(0)), + $cerfa2033_b.CG == + $cerfa2033_d.HH, B(T))</code><div class="orig">Notion : if(+ $cerfa2033_b.CG != N(0) || + $cerfa2033_d.HH != N(0), + $cerfa2033_b.CG == + $cerfa2033_d.HH, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="revenu brut social à recalculer 2033_d if(not(+ $cerfa2033_d.dp == n(0)) || not(+ $cerfa2033_d.dq == n(0)), + $cerfa2033_d.dp - $cerfa2033_d.dq == + $cerfa2033_b.cd - $cerfa2033_b.ed + $cerfa2033_b.ce + $cerfa2033_b.cf + $cerfa2033_b.cg + $cerfa2033_b.ch + $c notice 2033 + $cerfa2033_b.ah &lt;= + $cerfa2033_b.el if(+ $cerfa2033_d.dp != n(0) || + $cerfa2033_d.dq != n(0), + $cerfa2033_d.dp - $cerfa2033_d.dq == + $cerfa2033_b.cd - $cerfa2033_b.ed + $cerfa2033_b.ce + $cerfa2033_b.cf + $cerfa20">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Revenu brut social à recalculer</div><div class="prod">Prod : + $cerfa2033_b.AH &lt;= + $cerfa2033_b.EL</div></td>
+  <td>RSI</td>
+  <td>2033_d</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_d.DP == N(0)) || not(+ $cerfa2033_d.DQ == N(0)), + $cerfa2033_d.DP - $cerfa2033_d.DQ == + $cerfa2033_b.CD - $cerfa2033_b.ED + $cerfa2033_b.CE + $cerfa2033_b.CF + $cerfa2033_b.CG + $cerfa2033_b.CH + $c</code><div class="orig">Notion : if(+ $cerfa2033_d.DP != N(0) || + $cerfa2033_d.DQ != N(0), + $cerfa2033_d.DP - $cerfa2033_d.DQ == + $cerfa2033_b.CD - $cerfa2033_b.ED + $cerfa2033_b.CE + $cerfa2033_b.CF + $cerfa20</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="rémunération exploitant incohérente 2033_b if(not(+ $cerfa2033_b.ce == n(0)), &amp;fiscal_category == s(bic_ir), b(t)) adaptation rsi + $cerfa2033_b.ce &gt;= n(0) if(+ $cerfa2033_b.ce != n(0), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Rémunération exploitant incohérente</div><div class="prod">Prod : + $cerfa2033_b.CE &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P2</td>
+  <td>Adaptation RSI</td>
+  <td><code>if(not(+ $cerfa2033_b.CE == N(0)), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if(+ $cerfa2033_b.CE != N(0), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="taxe véhicules à réintégrer 2033_b if(not(+ #company_vehicle_tax == n(0)), + $cerfa2033_b.ch == + #company_vehicle_tax, b(t)) adaptation rsi + $cerfa2033_b.ch &gt;= n(0) if(+ #current_year_tvs != n(0), + $cerfa2033_b.ch == + #current_year_tvs, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Taxe véhicules à réintégrer</div><div class="prod">Prod : + $cerfa2033_b.CH &gt;= N(0)</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P1</td>
+  <td>Adaptation RSI</td>
+  <td><code>if(not(+ #company_vehicle_tax == N(0)), + $cerfa2033_b.CH == + #company_vehicle_tax, B(T))</code><div class="orig">Notion : if(+ #current_year_tvs != N(0), + $cerfa2033_b.CH == + #current_year_tvs, B(T))</div></td>
+</tr><tr data-k="proche" data-g="RSI" data-q="valeur ajoutée cvae à recalculer 2033_e if(not(+ $cerfa2033_e.ga == n(0)), + $cerfa2033_e.ga == + $cerfa2033_e.af + $cerfa2033_e.an - $cerfa2033_e.ap, b(t)) notice 2033 + $cerfa2033_e.ga == + $cerfa2033_e.af + $cerfa2033_e.an - $cerfa2033_e.ap if(+ $cerfa2033_e.ga != n(0), + $cerfa2033_e.ga == + $cerfa2033_e.af + $cerfa2033_e.an - $cerfa2033_e.ap, b(t))">
+  <td><span class="pill proche">Proche prod</span></td>
+  <td><div class="title">Valeur ajoutée CVAE à recalculer</div><div class="prod">Prod : + $cerfa2033_e.GA == + $cerfa2033_e.AF + $cerfa2033_e.AN - $cerfa2033_e.AP</div></td>
+  <td>RSI</td>
+  <td>2033_e</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_e.GA == N(0)), + $cerfa2033_e.GA == + $cerfa2033_e.AF + $cerfa2033_e.AN - $cerfa2033_e.AP, B(T))</code><div class="orig">Notion : if(+ $cerfa2033_e.GA != N(0), + $cerfa2033_e.GA == + $cerfa2033_e.AF + $cerfa2033_e.AN - $cerfa2033_e.AP, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="amendes et pénalités non réintégrées 2058_a if(not(+ 6712 + 671 == n(0)), not(+ $cerfa2058_a.wj == n(0)), b(t)) pds  if(+ 6712 + 671x != n(0), + $cerfa2058_a.wj != n(0), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Amendes et pénalités non réintégrées</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ 6712 + 671 == N(0)), not(+ $cerfa2058_a.WJ == N(0)), B(T))</code><div class="orig">Notion : if(+ 6712 + 671x != N(0), + $cerfa2058_a.WJ != N(0), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="capital versé non renseigné 2050 if(not(+ 1012 == n(0)), not(+ $cerfa2050.fa == n(0)), b(t)) pds  if(+ 1012!= n(0), + $cerfa2050.fa!= n(0), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Capital versé non renseigné</div></td>
+  <td>RN</td>
+  <td>2050</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ 1012 == N(0)), not(+ $cerfa2050.FA == N(0)), B(T))</code><div class="orig">Notion : if(+ 1012!= N(0), + $cerfa2050.FA!= N(0), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="capitaux propres insuffisants 2051 + $cerfa2051.dl &gt;= + $cerfa2051.da / n(2) notion ai - library  check_if(balance_sheet.equity &lt; balance_sheet.share_capital / 2, &quot;les capitaux propres semblent inférieurs à la moitié du capital social. vérifiez les formalités et mentions éventu">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Capitaux propres insuffisants</div></td>
+  <td>RN</td>
+  <td>2051</td>
+  <td>P1</td>
+  <td>Notion AI - Library</td>
+  <td><code>+ $cerfa2051.DL &gt;= + $cerfa2051.DA / N(2)</code><div class="orig">Notion : check_if(balance_sheet.equity &lt; balance_sheet.share_capital / 2, &quot;Les capitaux propres semblent inférieurs à la moitié du capital social. Vérifiez les formalités et mentions éventu</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ab_bis 2031 not($cerfa2031.ab_bis == s()) points of attention  $cerfa2031.ab_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AB_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AB_bis == S())</code><div class="orig">Notion : $cerfa2031.AB_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ac 2031 not($cerfa2031.ac == s()) points of attention  $cerfa2031.ac != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AC</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AC == S())</code><div class="orig">Notion : $cerfa2031.AC != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ac_bis 2031 not($cerfa2031.ac_bis == s()) points of attention  $cerfa2031.ac_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AC_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AC_bis == S())</code><div class="orig">Notion : $cerfa2031.AC_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ad 2059_c not($cerfa2059_c.ad == s()) points of attention  $cerfa2059_c.ad != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AD</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2059_c.AD == S())</code><div class="orig">Notion : $cerfa2059_c.AD != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ad_bis 2031 not($cerfa2031.ad_bis == s()) points of attention  $cerfa2031.ad_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AD_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AD_bis == S())</code><div class="orig">Notion : $cerfa2031.AD_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ae 2059_c not($cerfa2059_c.ae == s()) points of attention  $cerfa2059_c.ae != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AE</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2059_c.AE == S())</code><div class="orig">Notion : $cerfa2059_c.AE != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ae_bis 2031 not($cerfa2031.ae_bis == s()) points of attention  $cerfa2031.ae_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AE_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AE_bis == S())</code><div class="orig">Notion : $cerfa2031.AE_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — af_bis 2031 not($cerfa2031.af_bis == s()) points of attention  $cerfa2031.af_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AF_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AF_bis == S())</code><div class="orig">Notion : $cerfa2031.AF_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — al 2065 not($cerfa2065.al == s()) points of attention  $cerfa2065.al != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AL</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AL == S())</code><div class="orig">Notion : $cerfa2065.AL != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — al 2058_a not($cerfa2058_a.al == s()) points of attention  $cerfa2058_a.al != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AL</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_a.AL == S())</code><div class="orig">Notion : $cerfa2058_a.AL != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — al_bis 2031 not($cerfa2031.al_bis == s()) points of attention  $cerfa2031.al_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AL_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AL_bis == S())</code><div class="orig">Notion : $cerfa2031.AL_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ap 2065 not($cerfa2065.ap == s()) points of attention  $cerfa2065.ap != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AP</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AP == S())</code><div class="orig">Notion : $cerfa2065.AP != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ap 2031 not($cerfa2031.ap == s()) points of attention  $cerfa2031.ap != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AP</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AP == S())</code><div class="orig">Notion : $cerfa2031.AP != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ar 2065 not($cerfa2065.ar == s()) points of attention  $cerfa2065.ar != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AR</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AR == S())</code><div class="orig">Notion : $cerfa2065.AR != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — as_3036_01 2065 not($cerfa2065.as_3036_01 == s()) points of attention  $cerfa2065.as_3036_01 != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AS_3036_01</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.AS_3036_01 == S())</code><div class="orig">Notion : $cerfa2065.AS_3036_01 != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — at 2031 not($cerfa2031.at == s()) points of attention  $cerfa2031.at != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AT</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AT == S())</code><div class="orig">Notion : $cerfa2031.AT != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — aw_3036_01 2031 not($cerfa2031.aw_3036_01 == s()) points of attention  $cerfa2031.aw_3036_01 != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — AW_3036_01</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.AW_3036_01 == S())</code><div class="orig">Notion : $cerfa2031.AW_3036_01 != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — cp 2031 not($cerfa2031.cp == s()) points of attention  $cerfa2031.cp != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — CP</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.CP == S())</code><div class="orig">Notion : $cerfa2031.CP != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — cv 2031 not($cerfa2031.cv == s()) points of attention  $cerfa2031.cv != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — CV</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.CV == S())</code><div class="orig">Notion : $cerfa2031.CV != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — cw 2031 not($cerfa2031.cw == s()) points of attention  $cerfa2031.cw != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — CW</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.CW == S())</code><div class="orig">Notion : $cerfa2031.CW != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — cx 2031 not($cerfa2031.cx == s()) points of attention  $cerfa2031.cx != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — CX</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.CX == S())</code><div class="orig">Notion : $cerfa2031.CX != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — cy_bis 2065 not($cerfa2065.cy_bis == s()) points of attention  $cerfa2065.cy_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — CY_bis</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.CY_bis == S())</code><div class="orig">Notion : $cerfa2065.CY_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ha_bis 2031 not($cerfa2031.ha_bis == s()) points of attention  $cerfa2031.ha_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — HA_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.HA_bis == S())</code><div class="orig">Notion : $cerfa2031.HA_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ja 2065 not($cerfa2065.ja == s()) points of attention  $cerfa2065.ja != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — JA</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.JA == S())</code><div class="orig">Notion : $cerfa2065.JA != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — kg 2033_e not($cerfa2033_e.kg == s()) points of attention  $cerfa2033_e.kg != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — KG</div></td>
+  <td>RSI</td>
+  <td>2033_e</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2033_e.KG == S())</code><div class="orig">Notion : $cerfa2033_e.KG != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — kg 2059_e not($cerfa2059_e.kg == s()) points of attention  $cerfa2059_e.kg != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — KG</div></td>
+  <td>RN</td>
+  <td>2059_e</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2059_e.KG == S())</code><div class="orig">Notion : $cerfa2059_e.KG != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — kg 2031 not($cerfa2031.kg == s()) points of attention  $cerfa2031.kg != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — KG</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.KG == S())</code><div class="orig">Notion : $cerfa2031.KG != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — km 2031 not($cerfa2031.km == s()) points of attention  $cerfa2031.km != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — KM</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.KM == S())</code><div class="orig">Notion : $cerfa2031.KM != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — lt 2065 not($cerfa2065.lt == s()) points of attention  $cerfa2065.lt != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — LT</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.LT == S())</code><div class="orig">Notion : $cerfa2065.LT != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — pa 2065 not($cerfa2065.pa == s()) points of attention  $cerfa2065.pa != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — PA</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.PA == S())</code><div class="orig">Notion : $cerfa2065.PA != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — pd_3039_01 2065 not($cerfa2065.pd_3039_01 == s()) points of attention  $cerfa2065.pd_3039_01 != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — PD_3039_01</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.PD_3039_01 == S())</code><div class="orig">Notion : $cerfa2065.PD_3039_01 != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — pe 2065 not($cerfa2065.pe == s()) points of attention  $cerfa2065.pe != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — PE</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.PE == S())</code><div class="orig">Notion : $cerfa2065.PE != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ph 2065 not($cerfa2065.ph == s()) points of attention  $cerfa2065.ph != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — PH</div></td>
+  <td>RN</td>
+  <td>2065</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2065.PH == S())</code><div class="orig">Notion : $cerfa2065.PH != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — sa_bis 2031 not($cerfa2031.sa_bis == s()) points of attention  $cerfa2031.sa_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — SA_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.SA_bis == S())</code><div class="orig">Notion : $cerfa2031.SA_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — sb_bis 2031 not($cerfa2031.sb_bis == s()) points of attention  $cerfa2031.sb_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — SB_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.SB_bis == S())</code><div class="orig">Notion : $cerfa2031.SB_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — ta_bis 2031 not($cerfa2031.ta_bis == s()) points of attention  $cerfa2031.ta_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — TA_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.TA_bis == S())</code><div class="orig">Notion : $cerfa2031.TA_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cellule obligatoire vide — tb_bis 2031 not($cerfa2031.tb_bis == s()) points of attention  $cerfa2031.tb_bis != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — TB_bis</div></td>
+  <td>RSI</td>
+  <td>2031</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2031.TB_bis == S())</code><div class="orig">Notion : $cerfa2031.TB_bis != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — ww 2058_a not($cerfa2058_a.ww == s()) points of attention  $cerfa2058_a.ww != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — WW</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_a.WW == S())</code><div class="orig">Notion : $cerfa2058_a.WW != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — xb 2058_a not($cerfa2058_a.xb == s()) points of attention  $cerfa2058_a.xb != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — XB</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_a.XB == S())</code><div class="orig">Notion : $cerfa2058_a.XB != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — zk 2058_c not($cerfa2058_c.zk == s()) points of attention  $cerfa2058_c.zk != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — ZK</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_c.ZK == S())</code><div class="orig">Notion : $cerfa2058_c.ZK != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cellule obligatoire vide — zx 2058_a not($cerfa2058_a.zx == s()) points of attention  $cerfa2058_a.zx != s()">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Cellule obligatoire vide — ZX</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>P2</td>
+  <td>Points of attention</td>
+  <td><code>not($cerfa2058_a.ZX == S())</code><div class="orig">Notion : $cerfa2058_a.ZX != S()</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="charges à répartir incohérentes entre 2050 et 2055 2050 if(not(+ $cerfa2050.cm == n(0)) || not(+ $cerfa2055.sr == n(0)), + $cerfa2050.cm == + $cerfa2055.sr, b(t)) pds  if(+ $cerfa2050.cm != n(0) || + $cerfa2055.sr != n(0), + $cerfa2050.cm == + $cerfa2055.sr, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Charges à répartir incohérentes entre 2050 et 2055</div></td>
+  <td>RN</td>
+  <td>2050</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2050.CM == N(0)) || not(+ $cerfa2055.SR == N(0)), + $cerfa2050.CM == + $cerfa2055.SR, B(T))</code><div class="orig">Notion : if(+ $cerfa2050.CM != N(0) || + $cerfa2055.SR != N(0), + $cerfa2050.CM == + $cerfa2055.SR, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="cvae 2033-e différente de la feuille de travail 2033_e if(not(+ $cerfa2033_e.gb == n(0)), + $cerfa2033_e.gb == + @cvae_estimates.eligible_added_value, b(t)) user’s feedback  if(+ $cerfa2033_e.gb != n(0), + $cerfa2033_e.gb == + $cvae_module.eligible_added_value, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">CVAE 2033-E différente de la feuille de travail</div></td>
+  <td>RSI</td>
+  <td>2033_e</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>if(not(+ $cerfa2033_e.GB == N(0)), + $cerfa2033_e.GB == + @cvae_estimates.eligible_added_value, B(T))</code><div class="orig">Notion : if(+ $cerfa2033_e.GB != N(0), + $cerfa2033_e.GB == + $cvae_module.eligible_added_value, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cvae 2059-e différente de la feuille de travail 2059_e if(not(+ $cerfa2059_e.gb == n(0)), + $cerfa2059_e.gb == + @cvae_estimates.eligible_added_value, b(t)) user’s feedback  if(+ $cerfa2059_e.gb != n(0), + $cerfa2059_e.gb == + $cvae_module.eligible_added_value, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">CVAE 2059-E différente de la feuille de travail</div></td>
+  <td>RN</td>
+  <td>2059_e</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>if(not(+ $cerfa2059_e.GB == N(0)), + $cerfa2059_e.GB == + @cvae_estimates.eligible_added_value, B(T))</code><div class="orig">Notion : if(+ $cerfa2059_e.GB != N(0), + $cerfa2059_e.GB == + $cvae_module.eligible_added_value, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="cvae incohérente sur le 2059-e 2058_c if(not(+ $cerfa2058_c.yw == n(0)) || not(+ $cerfa2059_e == n(0)), + $cerfa2058_c.yw == + $cerfa2059_e, b(t)) pds  if(+ $cerfa2058_c.cvae != n(0) || + $cerfa2059_e != n(0), + $cerfa2058_c.cvae == + $cerfa2059_e, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">CVAE incohérente sur le 2059-E</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_c.YW == N(0)) || not(+ $cerfa2059_e == N(0)), + $cerfa2058_c.YW == + $cerfa2059_e, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.cvae != N(0) || + $cerfa2059_e != N(0), + $cerfa2058_c.cvae == + $cerfa2059_e, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="dividendes : écart entre 2058-c et 2065 bis 2058_c if(not(+ $cerfa2058_c.ze == n(0)) || not(+ $cerfa2065.aa_bis == n(0)), + $cerfa2058_c.ze == + $cerfa2065.aa_bis, b(t)) user’s feedback  if(+ $cerfa2058_c.ze != n(0) || + $cerfa2065.aa_bis != n(0), + $cerfa2058_c.ze == + $cerfa2065.aa_bis, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Dividendes : écart entre 2058-C et 2065 bis</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>if(not(+ $cerfa2058_c.ZE == N(0)) || not(+ $cerfa2065.AA_bis == N(0)), + $cerfa2058_c.ZE == + $cerfa2065.AA_bis, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.ZE != N(0) || + $cerfa2065.AA_bis != N(0), + $cerfa2058_c.ZE == + $cerfa2065.AA_bis, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="détail des factures non parvenues incohérent ca18chapay + $ca18chapay.ab == + 408 user’s feedback  + $ca18chapay.ab == + 408">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Détail des factures non parvenues incohérent</div></td>
+  <td>RN</td>
+  <td>ca18chapay</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>+ $ca18chapay.AB == + 408</code><div class="orig">Notion : + $ca18chapay.AB == + 408</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="détail des factures à établir incohérent ca17prorec + $ca17prorec.ab == + 418 user’s feedback  + $ca17prorec.ab == + 418">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Détail des factures à établir incohérent</div></td>
+  <td>RN</td>
+  <td>ca17prorec</td>
+  <td>—</td>
+  <td>User’s feedback</td>
+  <td><code>+ $ca17prorec.AB == + 418</code><div class="orig">Notion : + $ca17prorec.AB == + 418</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="engagements de crédit-bail corporel incohérents 2058_c if(not(+ $cerfa2058_c.yq == n(0)), + $cerfa2058_c.yq == + @leases.tangible_engagement, b(t)) pds  if(+ $cerfa2058_c.yq != n(0), + $cerfa2058_c.yq == + #leases.tangible_engagement, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Engagements de crédit-bail corporel incohérents</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_c.YQ == N(0)), + $cerfa2058_c.YQ == + @leases.tangible_engagement, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.YQ != N(0), + $cerfa2058_c.YQ == + #leases.tangible_engagement, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="engagements de crédit-bail incorporel incohérents 2058_c if(not(+ $cerfa2058_c.yr == n(0)), + $cerfa2058_c.yr == + @leases.intangible_engagement, b(t)) pds  if(+ $cerfa2058_c.yr != n(0), + $cerfa2058_c.yr == + $leases.intangible_engagement, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Engagements de crédit-bail incorporel incohérents</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_c.YR == N(0)), + $cerfa2058_c.YR == + @leases.intangible_engagement, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.YR != N(0), + $cerfa2058_c.YR == + $leases.intangible_engagement, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="filiales et participations non détaillées 2058_c if(+ $cerfa2058_c.zr == n(1), $cerfa2059_g.gs == b(f), b(t)) pds  if(+ $cerfa2058_c.zr == n(1), $cerfa2059_g.gs == b(f), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Filiales et participations non détaillées</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(+ $cerfa2058_c.ZR == N(1), $cerfa2059_g.GS == B(F), B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.ZR == N(1), $cerfa2059_g.GS == B(F), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="formulaire ir incohérent avec le régime fiscal 2058_a if($cerfa2058_a.et == b(t), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_b_ir == b(t), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Formulaire IR incohérent avec le régime fiscal</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if($cerfa2058_a.ET == B(T), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_b_ir == B(T), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="fraction de loyers à réintégrer incorrecte 2058_a if(not(+ $cerfa2058_a.ak == n(0)), + $cerfa2058_a.ak == + #exceeded_repayments, b(t)) pds  if(+ $cerfa2058_a.ak != n(0), + $cerfa2058_a.ak == + #exceeded_repayments, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Fraction de loyers à réintégrer incorrecte</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_a.AK == N(0)), + $cerfa2058_a.AK == + #exceeded_repayments, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_a.AK != N(0), + $cerfa2058_a.AK == + #exceeded_repayments, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RSI" data-q="impôt sur les bénéfices à vérifier 2033_b if(not(+ $cerfa2033_b.cb == n(0)), &amp;fiscal_category == s(bic_is), b(t)) notice 2033  if(+ $cerfa2033_b.cb != n(0), &amp;fiscal_category == s(is), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Impôt sur les bénéfices à vérifier</div></td>
+  <td>RSI</td>
+  <td>2033_b</td>
+  <td>P1</td>
+  <td>Notice 2033</td>
+  <td><code>if(not(+ $cerfa2033_b.CB == N(0)), &amp;FISCAL_CATEGORY == S(bic_is), B(T))</code><div class="orig">Notion : if(+ $cerfa2033_b.CB != N(0), &amp;FISCAL_CATEGORY == S(IS), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="indemnités de congés payés non contrôlées 2058_b if(not(+ $cerfa2058_b.zt == n(0)), not(+ 4282 == n(0)) || not(+ 4382 == n(0)), b(t)) pds  if(+ $cerfa2058_b.zt != n(0), + 4282 != n(0) || + 4382 != n(0), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Indemnités de congés payés non contrôlées</div></td>
+  <td>RN</td>
+  <td>2058_b</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_b.ZT == N(0)), not(+ 4282 == N(0)) || not(+ 4382 == N(0)), B(T))</code><div class="orig">Notion : if(+ $cerfa2058_b.ZT != N(0), + 4282 != N(0) || + 4382 != N(0), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="produits de participation non contrôlés 2058_a if(not(+ $cerfa2058_a.xa == n(0)), + $cerfa2058_a.xa == + 761, b(t)) pds  if(+ $cerfa2058_a.xa != n(0), + $cerfa2058_a.xa == + $761, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Produits de participation non contrôlés</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_a.XA == N(0)), + $cerfa2058_a.XA == + 761, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_a.XA != N(0), + $cerfa2058_a.XA == + $761, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres - cc 2059_c if(not($cerfa2059_c.cc == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.cc != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres - CC</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CC == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CC != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bc 2059_c if(not($cerfa2059_c.bc == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bc != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BC</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BC == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BC != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bd 2059_c if(not($cerfa2059_c.bd == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bd != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BD</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BD == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BD != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — be 2059_c if(not($cerfa2059_c.be == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.be != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BE</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BE == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BE != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bf 2059_c if(not($cerfa2059_c.bf == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bf != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BF</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BF == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BF != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bg 2059_c if(not($cerfa2059_c.bg == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bg != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BG</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BG == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BG != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bh 2059_c if(not($cerfa2059_c.bh == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bh != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BH</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BH == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BH != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bj 2059_c if(not($cerfa2059_c.bj == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bj != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BJ</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BJ == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BJ != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bk 2059_c if(not($cerfa2059_c.bk == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bk != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BK</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BK == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BK != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — bl 2059_c if(not($cerfa2059_c.bl == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.bl != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — BL</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.BL == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.BL != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — ce 2059_c if(not($cerfa2059_c.ce == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.ce != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CE</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CE == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CE != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — cf 2059_c if(not($cerfa2059_c.cf == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.cf != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CF</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CF == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CF != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — cg 2059_c if(not($cerfa2059_c.cg == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.cg != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CG</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CG == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CG != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — ch 2059_c if(not($cerfa2059_c.ch == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.ch != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CH</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CH == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CH != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — cj 2059_c if(not($cerfa2059_c.cj == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.cj != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CJ</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CJ == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CJ != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — ck 2059_c if(not($cerfa2059_c.ck == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.ck != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CK</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CK == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CK != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — cl 2059_c if(not($cerfa2059_c.cl == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.cl != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — CL</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.CL == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.CL != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dc 2059_c if(not($cerfa2059_c.dc == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dc != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DC</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DC == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DC != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — de 2059_c if(not($cerfa2059_c.de == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.de != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DE</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DE == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DE != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — df 2059_c if(not($cerfa2059_c.df == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.df != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DF</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DF == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DF != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dg 2059_c if(not($cerfa2059_c.dg == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dg != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DG</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DG == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DG != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dh 2059_c if(not($cerfa2059_c.dh == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dh != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DH</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DH == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DH != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dj 2059_c if(not($cerfa2059_c.dj == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dj != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DJ</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DJ == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DJ != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dk 2059_c if(not($cerfa2059_c.dk == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dk != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DK</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DK == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DK != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="régime ir incohérent avec les paramètres — dl 2059_c if(not($cerfa2059_c.dl == s()), &amp;fiscal_category == s(bic_ir), b(t)) pds  if($cerfa2059_c.dl != s(), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Régime IR incohérent avec les paramètres — DL</div></td>
+  <td>RN</td>
+  <td>2059_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not($cerfa2059_c.DL == S()), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if($cerfa2059_c.DL != S(), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="rémunération de l’exploitant incohérente 2058_a if(not(+ $cerfa2058_a.wb == n(0)), &amp;fiscal_category == s(bic_ir), b(t)) pds  if(+ $cerfa2058_a.wb != n(0), &amp;fiscal_category == s(ir), b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Rémunération de l’exploitant incohérente</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_a.WB == N(0)), &amp;FISCAL_CATEGORY == S(bic_ir), B(T))</code><div class="orig">Notion : if(+ $cerfa2058_a.WB != N(0), &amp;FISCAL_CATEGORY == S(IR), B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="sous-traitance incohérente avec la comptabilité 2058_c if(not(+ $cerfa2058_c.yt == n(0)), + $cerfa2058_c.yt == + 611, b(t)) pds  if(+ $cerfa2058_c.yt != n(0), + $cerfa2058_c.yt == + 611, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Sous-traitance incohérente avec la comptabilité</div></td>
+  <td>RN</td>
+  <td>2058_c</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_c.YT == N(0)), + $cerfa2058_c.YT == + 611, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_c.YT != N(0), + $cerfa2058_c.YT == + 611, B(T))</div></td>
+</tr><tr data-k="nouvelle" data-g="RN" data-q="taxe sur les véhicules incohérente 2058_a if(not(+ $cerfa2058_a.wg == n(0)), + $cerfa2058_a.wg == + #company_vehicle_tax, b(t)) pds  if(+ $cerfa2058_a.wg != n(0), + $cerfa2058_a.wg == + #current_year_tvs, b(t))">
+  <td><span class="pill nouvelle">Nouveau</span></td>
+  <td><div class="title">Taxe sur les véhicules incohérente</div></td>
+  <td>RN</td>
+  <td>2058_a</td>
+  <td>—</td>
+  <td>PDS</td>
+  <td><code>if(not(+ $cerfa2058_a.WG == N(0)), + $cerfa2058_a.WG == + #company_vehicle_tax, B(T))</code><div class="orig">Notion : if(+ $cerfa2058_a.WG != N(0), + $cerfa2058_a.WG == + #current_year_tvs, B(T))</div></td>
+</tr>
+      </tbody>
+    </table>
+  </div>
+  <script>
+    const rows = [...document.querySelectorAll("tbody tr")];
+    const bucket = document.getElementById("bucket");
+    const regime = document.getElementById("regime");
+    const query = document.getElementById("query");
+    const count = document.getElementById("count");
+    function apply() {
+      const b = bucket.value;
+      const g = regime.value;
+      const q = query.value.trim().toLowerCase();
+      let n = 0;
+      for (const row of rows) {
+        const okB = b === "all" || row.dataset.k === b;
+        const okG = g === "all" || row.dataset.g === g;
+        const okQ = !q || row.dataset.q.includes(q);
+        const show = okB && okG && okQ;
+        row.classList.toggle("hidden", !show);
+        if (show) n += 1;
+      }
+      count.textContent = n + " / 142 checks";
+    }
+    bucket.addEventListener("change", apply);
+    regime.addEventListener("change", apply);
+    query.addEventListener("input", apply);
+    apply();
+  </script>
+</body>
+</html>
